@@ -125,29 +125,42 @@ if (-not $vcvars) {
     }
 }
 
-Invoke-Step 'worker policy' {
-    # This test deliberately triggers a database failure and the worker logs it,
-    # so stderr carries an expected line. PowerShell turns a native command's
-    # stderr into a terminating error under $ErrorActionPreference = 'Stop', which
-    # would report a passing test as a failure. The redirection has to happen
-    # inside the cmd invocation, where it is a shell redirect rather than a
-    # PowerShell error record.
-    & cmd.exe /c "node `"$(Join-Path $repoRoot 'auth\worker\test\worker.test.mjs')`" 2>nul"
+# The Worker's tests import the panel's HTML as a text module, which Node does not
+# do on its own. The loader makes Node behave like the Wrangler bundler; without
+# it these fail at import with ERR_UNKNOWN_FILE_EXTENSION.
+#
+# The command runs from auth\worker with relative paths. An earlier version passed
+# absolute paths through cmd.exe, and the combination of a path with spaces, the
+# quotes around it and the stderr redirect made cmd mis-parse the line -- every
+# test then reported a failure that had nothing to do with the test.
+#
+# stderr is redirected because two of these tests deliberately provoke a failure
+# and the code under test logs it. PowerShell turns a native command's stderr into
+# a terminating error under $ErrorActionPreference = 'Stop', which would report a
+# passing test as failed.
+function Invoke-NodeTest {
+    param([string] $File)
+
+    Push-Location (Join-Path $repoRoot 'auth\worker')
+    try {
+        & cmd.exe /c "node --import ./test/register-loader.mjs `"test/$File`" 2>nul"
+    } finally {
+        Pop-Location
+    }
 }
 
-Invoke-Step 'issuer and worker agreement' {
-    & node (Join-Path $repoRoot 'auth\worker\test\issuer-agreement.test.mjs')
-}
+$wranglerConfig = Join-Path $env:APPDATA 'xdg.config\.wrangler\config\default.toml'
+
+Invoke-Step 'worker policy' { Invoke-NodeTest 'worker.test.mjs' }
+Invoke-Step 'issuer and worker agreement' { Invoke-NodeTest 'issuer-agreement.test.mjs' }
+Invoke-Step 'admin authentication' { Invoke-NodeTest 'admin-auth.test.mjs' }
+Invoke-Step 'admin endpoints' { Invoke-NodeTest 'admin-api.test.mjs' }
 
 # Talks to the deployed Worker and writes real rows, so it needs `wrangler login`
 # to have been done. Skipped rather than failed when there is no credential, so
 # the suite stays usable offline.
-$wranglerConfig = Join-Path $env:APPDATA 'xdg.config\.wrangler\config\default.toml'
-
 if (Test-Path $wranglerConfig) {
-    Invoke-Step 'live service smoke' {
-        & node (Join-Path $repoRoot 'auth\worker\test\live-smoke.mjs')
-    }
+    Invoke-Step 'live service smoke' { Invoke-NodeTest 'live-smoke.mjs' }
 
     # Exercises the provider against the deployed service: builds the request,
     # reads the reply, and confirms an unreachable host and an impossible deadline
