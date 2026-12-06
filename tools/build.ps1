@@ -79,7 +79,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "build failed with exit code $LASTEXITCODE"
 }
 
-$output = Join-Path $repoRoot "roblox-ext\x64\$Configuration\roblox-ext.exe"
+$output = Join-Path $repoRoot "roblox-ext\x64\$Configuration\rave.exe"
 if (Test-Path $output) {
     Write-Host "built: $output"
 } else {

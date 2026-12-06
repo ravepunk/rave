@@ -117,12 +117,23 @@ namespace launcher_ui
             (model.show_key ? ImGuiInputTextFlags_None : ImGuiInputTextFlags_Password);
         if (ImGui::InputTextWithHint("##license", "Cole sua key aqui", model.key.data(), model.key.size(), flags) && !model.running)
             intent = action::validate;
+
+        // One control per action.
+        //
+        // There used to be a "Validar key" button here as well as the large one
+        // below, and both did exactly the same thing: the pair was redundant, and
+        // worse, ambiguous -- with two buttons that both validate, neither reads
+        // as the main one. The large button already changes its own label to
+        // "Validar e iniciar" when there is nothing authorized yet, so it covers
+        // both cases and this one is removed.
+        //
+        // Enter in the field still validates. That is not a second control, it is
+        // the same one reached by keyboard, and the field advertises it by
+        // returning true on Enter.
         ImGui::SetCursorScreenPos(point(36, 365));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {3 * scale, 3 * scale});
         ImGui::Checkbox("Mostrar key", &model.show_key);
         ImGui::PopStyleVar();
-        if (button("validate", "Validar key", 307, 359, 136, 32, false, !model.running))
-            intent = action::validate;
 
         std::string detail;
         if (!model.launch_message.empty()) detail = model.launch_message;

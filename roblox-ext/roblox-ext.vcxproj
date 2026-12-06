@@ -91,6 +91,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="source\entry_point.cpp" />
+    <ClCompile Include="..\launcher\hwid.cpp" />
+    <ClCompile Include="..\launcher\license_http.cpp" />
     <ClCompile Include="source\features\aimbot.cpp" />
     <ClCompile Include="source\features\chams.cpp" />
     <ClCompile Include="source\features\visuals.cpp" />

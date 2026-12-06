@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <winhttp.h>
+#pragma comment(lib, "Winhttp.lib")
 
 #include <chrono>
 #include <cstdlib>

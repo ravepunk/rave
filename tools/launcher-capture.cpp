@@ -195,15 +195,25 @@ int main( ) try
     model.attempted = true;
     assert( !model.access.validate( model.key.data( ) ) );
     assert( model.access.current( ).state == licensing::status::not_configured );
-    assert( capture.click( model, 371, 375 ) == action::validate );
+
+    // The "Validar key" button that used to sit here is gone: with it, this panel
+    // had two controls doing the same thing. The coordinate is still clicked to
+    // assert that nothing responds there now, so a future change that quietly puts
+    // a second validating control back is caught rather than merely not noticed.
+    assert( capture.click( model, 371, 375 ) == action::none );
+
     capture.settle( model );
     capture.save( "tools/launcher-page-error.bmp" );
 
+    // This model was built with development access on, so the primary button is
+    // already in its "start" state and launches. The licensed path, where the same
+    // button validates instead, is asserted further down with a model that has
+    // development access off.
     assert( capture.click( model, 241, 490 ) == action::launch );
+
     model.running = true;
     capture.settle( model );
     assert( capture.click( model, 241, 490 ) == action::none );
-    assert( capture.click( model, 371, 375 ) == action::none );
     model.running = false;
     model.product_available = false;
     capture.settle( model );
@@ -223,8 +233,16 @@ int main( ) try
     assert( !production.access.can_launch( ) );
     production.key.fill( '\0' );
     capture.settle( production );
+
+    // With the key field empty there is nothing to validate, so the primary button
+    // stays inert rather than calling the provider with an empty string.
     assert( capture.click( production, 241, 490 ) == action::none );
-    assert( capture.click( production, 371, 375 ) == action::validate );
+
+    // And the old "Validar key" button is gone. Clicking where it was must not
+    // validate, which is what keeps a second validating control from creeping
+    // back unnoticed.
+    assert( capture.click( production, 371, 375 ) == action::none );
+
     assert( !production.access.validate( "test-invalid-key" ) );
     assert( production.access.current( ).state == licensing::status::not_configured );
     production.attempted = true;
@@ -239,7 +257,7 @@ int main( ) try
         capture.settle( model );
         assert( capture.click( model, 241.f * scale, 490.f * scale ) == action::launch );
     }
-    std::puts( "PASS: production launcher rendered with DX11 WARP, show key, text input, Enter/button validation, development launch, running/missing-product/production guards, 125%/75% layout; assertions active" );
+    std::puts( "PASS: production launcher rendered with DX11 WARP, show key, text input, Enter validation, single validating control, development launch, running/missing-product/production guards, 125%/75% layout; assertions active" );
     std::puts( "CAPTURE: tools/launcher-page.bmp, tools/launcher-page-error.bmp (480x610)" );
     return 0;
 }

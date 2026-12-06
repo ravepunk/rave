@@ -18,6 +18,8 @@
 #include "hwid.hpp"
 #include "license_http.hpp"
 #include "process.hpp"
+#include "saved_license.hpp"
+#include "license_service.hpp"
 #include "../roblox-ext/source/framework/build_tag.hpp"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -250,7 +252,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
             licensing::unconfigured_provider pending_provider;
 
             licensing::http_config service_config;
-            service_config.endpoint = license_endpoint;
+            service_config.endpoint = licensing::production_config().endpoint;
             service_config.product = "rave";
             service_config.client_version = build_tag::line( );
             licensing::http_provider service_provider(service_config);
@@ -279,6 +281,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
             access.set_hwid(hwid::machine_guid());
 
             launcher_ui::state model{access};
+            auto remembered_key = saved_license::load();
+            bool auto_validate = !remembered_key.empty();
+            if (auto_validate)
+                std::copy(remembered_key.begin(), remembered_key.end(), model.key.begin());
+            if (!remembered_key.empty()) SecureZeroMemory(remembered_key.data(), remembered_key.size());
+            remembered_key.clear();
             launch_support::child_process product;
             ShowWindow(window, show); UpdateWindow(window);
             bool done = false;
@@ -313,13 +321,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
                     resize_pending = false;
                 }
                 ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
-                const auto intent = launcher_ui::render(model);
+                auto intent = launcher_ui::render(model);
+                if (auto_validate && intent == launcher_ui::action::none)
+                {
+                    auto_validate = false;
+                    intent = launcher_ui::action::validate;
+                }
                 bool launch_requested = false;
                 if (intent == launcher_ui::action::validate)
                 {
                     model.launch_message.clear();
                     model.attempted = true;
                     launch_requested = access.validate(model.key.data());
+                    if (access.current().state == licensing::status::invalid_key ||
+                        access.current().state == licensing::status::expired)
+                        saved_license::clear();
                 }
                 else if (intent == launcher_ui::action::launch)
                     launch_requested = access.can_launch();
@@ -327,7 +343,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
                 else if (intent == launcher_ui::action::close) PostMessageW(window, WM_CLOSE, 0, 0);
                 if (launch_requested && access.can_launch())
                 {
-                    if (product.start(executable, directory, arguments))
+                    if (!saved_license::save(model.key.data()))
+                        model.launch_message = "Não foi possível salvar a licença no Windows. Valide novamente.";
+                    else if (product.start(executable, directory, arguments))
                     {
                         SecureZeroMemory(model.key.data(), model.key.size());
                         // End the UI loop and release launcher resources. The

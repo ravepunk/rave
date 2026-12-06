@@ -12,7 +12,7 @@ $imgui = Join-Path $repoRoot 'roblox-ext/source/overlay/dependencies/imgui'
 $objectDir = Join-Path $repoRoot 'launcher/build'
 $imageObjects = @('imgui', 'imgui_draw', 'imgui_tables', 'imgui_widgets', 'imgui_impl_dx11', 'imgui_impl_win32') |
     ForEach-Object { '"{0}"' -f (Join-Path $objectDir ($_ + '.obj')) }
-$tests = @('launcher-license-regression', 'launcher-process-regression', 'launcher-capture', 'launcher-desktop-regression')
+$tests = @('launcher-license-regression', 'launcher-process-regression', 'license-cache-regression', 'license-startup-regression', 'launcher-capture', 'launcher-desktop-regression')
 $commands = @('@echo off', ('call "{0}" >nul 2>&1' -f $vcvars), 'if errorlevel 1 exit /b 1')
 foreach ($test in $tests) {
     $source = Join-Path $repoRoot "tools/$test.cpp"

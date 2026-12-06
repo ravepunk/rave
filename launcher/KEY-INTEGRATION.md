@@ -4,7 +4,7 @@ O launcher separa a interface da política de acesso em `license.hpp` e valida k
 
 O executável de produção constrói `access_model(provider, false)`. A key é enviada por HTTPS com o identificador da máquina. Uma recusa ou falha de conexão impede a abertura. O modo de desenvolvimento existe nos testes, mas não é selecionado pelo launcher.
 
-Ao clicar em **Validar e iniciar**, **Validar key** ou pressionar Enter no campo, o launcher valida e, se autorizado, inicia o `rave.exe` da mesma pasta. A janela fecha após o Windows confirmar a criação do processo. Se a criação falhar, a janela permanece aberta com o erro para permitir nova tentativa. Keys não são salvas em disco.
+Ao validar pelo botão principal ou pressionar Enter no campo, o launcher valida e, se autorizado, salva a key no Gerenciador de Credenciais e inicia o `rave.exe` da mesma pasta. A janela fecha após o Windows confirmar a criação do processo. Se salvar a credencial ou criar o processo falhar, a janela permanece aberta com o erro para permitir nova tentativa. A key não é gravada em arquivos de configuração em texto aberto.
 
 ## Estado atual
 
@@ -18,13 +18,15 @@ A licença está ativa. O launcher exige uma key autorizada pelo serviço, e nã
 | `auth/worker/` — Worker, schema D1, testes | publicado |
 | `auth/issuer/issue.mjs` — emissor de keys | pronto |
 | `development_access = false` | **ligado** |
-| Checagem dentro do `rave.exe` | **falta**, ver abaixo |
+| Checagem dentro do `rave.exe` | valida online a key salva antes de iniciar |
 
 `development_access` é `false` e o `RAVE_TEST_KEYS` não é mais consultado em tempo de execução — a classe `local_test_provider` continua em `license.hpp` porque a regressão de política a usa, mas o `rave-launcher.exe` não a referencia.
 
 **Consequência prática:** se o Worker cair, ninguém abre, inclusive o operador. O caminho de recuperação é o banco, não uma variável de ambiente. Isso foi escolhido deliberadamente; se algum dia for preciso um acesso de emergência, ele deve ser um fato no D1 (uma key gravada) e não uma condição no código.
 
-O que ainda não está protegido é executar o `rave.exe` diretamente, que ignora o launcher por completo. Fechar esse caminho é o item que resta.
+O `rave.exe` valida a credencial salva no servidor a cada execução, antes dos diagnósticos e da inicialização do overlay. Sem autorização, abre o launcher da mesma pasta e encerra. Nenhum argumento do launcher libera o acesso sozinho.
+
+A key fica no Gerenciador de Credenciais do Windows, alvo `rave/license/v1`, protegida pelo Windows para a conta atual e persistente entre sessões. O launcher recupera e valida essa key automaticamente nas próximas execuções. Copiar os executáveis para outro PC não copia a credencial, e o servidor continua recusando um HWID diferente. Não existe autorização offline: expiração, revogação ou indisponibilidade do serviço impedem iniciar. Uma recusa definitiva limpa a credencial; uma falha de rede a preserva para tentar novamente.
 
 ## Contrato em C++
 
@@ -97,7 +99,7 @@ O Worker responde `no-store` em tudo. Uma resposta autorizada em cache sobrevive
 
 Ele não torna o cliente incrackável. A resposta é um booleano em JSON e quem consegue modificar um binário consegue ignorar a leitura dele. O que o servidor entrega é revogação, vínculo com a máquina e registro de quem perguntou — que é o que o desenho precisa. Tratar isso como impedimento a um atacante determinado seria enganoso.
 
-A tela do launcher, sozinha, também não impede executar `rave.exe` diretamente. Os dois precisam checar.
+Launcher e `rave.exe` verificam a licença independentemente. A proteção local continua sujeita à modificação do binário e do identificador por quem controla a máquina.
 
 ## Verificação local
 

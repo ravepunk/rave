@@ -11,6 +11,12 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#include "../../launcher/saved_license.hpp"
+#include "../../launcher/license_service.hpp"
+#include "../../launcher/hwid.hpp"
+#include "../../launcher/process.hpp"
+#include <shellapi.h>
+#pragma comment(lib, "Shell32.lib")
 
 namespace
 {
@@ -102,6 +108,34 @@ namespace
 
 int main( int argc, char** argv )
 {
+    // Gate every startup, including diagnostics, before any target access.
+    auto key = saved_license::load();
+    licensing::result entitlement;
+    if (!key.empty())
+    {
+        licensing::http_provider provider(licensing::production_config());
+        try { entitlement = provider.validate(key, hwid::machine_guid()); }
+        catch (...) { entitlement.state = licensing::status::network_error; }
+        SecureZeroMemory(key.data(), key.size());
+        key.clear();
+    }
+    const bool licensed = entitlement.state == licensing::status::authorized;
+    // This diagnostic exits here and can never enter the product loop.
+    if (argc == 2 && std::strcmp(argv[1], "--license-check") == 0)
+    {
+        std::printf("license: %s\n", licensed ? "authorized" : "denied");
+        return licensed ? 0 : 10;
+    }
+    if (!licensed)
+    {
+        if (entitlement.state == licensing::status::invalid_key || entitlement.state == licensing::status::expired)
+            saved_license::clear();
+        const auto launcher = launch_support::module_directory() + L"rave-launcher.exe";
+        const auto opened = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", launcher.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+        if (opened <= 32)
+            MessageBoxW(nullptr, L"Licença não validada. Abra o rave-launcher.exe para ativar. Mantenha os dois executáveis na mesma pasta.", L"rave", MB_OK | MB_ICONERROR);
+        return 10;
+    }
     // Arguments are parsed before anything prints. --report emits a single block
     // of text meant to be pasted somewhere, so the startup banner has to be
     // suppressed for it. Interleaving the two produces a report whose first six

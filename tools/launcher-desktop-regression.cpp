@@ -1,6 +1,7 @@
 // Native lifecycle smoke test of our own launcher window. Never starts a product.
 // Build without NDEBUG and without the launcher's requireAdministrator manifest.
 #define wWinMain launcher_entry
+#define RAVE_LICENSE_CREDENTIAL_TARGET L"rave/tests/desktop-no-license/v1"
 #include "../launcher/launcher.cpp"
 #undef wWinMain
 
