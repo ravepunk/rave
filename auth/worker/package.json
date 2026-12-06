@@ -1,0 +1,26 @@
+{
+  "name": "rave-licenses",
+  "version": "1.0.0",
+  "private": true,
+  "description": "License service for rave: Cloudflare Worker plus the key issuer",
+  "type": "module",
+  "scripts": {
+    "test": "node --import ./test/register-loader.mjs test/worker.test.mjs && node --import ./test/register-loader.mjs test/issuer-agreement.test.mjs && node --import ./test/register-loader.mjs test/admin-auth.test.mjs && node --import ./test/register-loader.mjs test/admin-api.test.mjs",
+    "test:worker": "node --import ./test/register-loader.mjs test/worker.test.mjs",
+    "test:agreement": "node --import ./test/register-loader.mjs test/issuer-agreement.test.mjs",
+    "test:auth": "node --import ./test/register-loader.mjs test/admin-auth.test.mjs",
+    "test:api": "node --import ./test/register-loader.mjs test/admin-api.test.mjs",
+    "test:live": "node --import ./test/register-loader.mjs test/live-smoke.mjs",
+    "deploy": "wrangler deploy",
+    "schema": "wrangler d1 execute rave-licenses --remote --file=schema.sql",
+    "hash-password": "node tools/hash-password.mjs",
+    "check": "node --check src/index.js && node --check src/admin.js && node --check src/auth.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261201.1": true
+  }
+}

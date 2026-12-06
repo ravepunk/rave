@@ -1,0 +1,28 @@
+name = "rave-licenses"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# The panel is imported as a text module rather than read from a bucket or
+# embedded in the script as a string literal. A rule here means the HTML stays a
+# real .html file that an editor highlights and a diff reads properly, and it is
+# still bundled into the deploy with no second upload step.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+# The D1 binding the worker reads as env.DB.
+#
+# The binding name is DB, not the rave_licenses that `wrangler d1 create`
+# suggests: the worker reads env.DB and the binding name is what decides the
+# property name, so following the suggestion would leave every query reading
+# undefined.
+[[d1_databases]]
+binding = "DB"
+database_name = "rave-licenses"
+database_id = "<id-do-seu-d1>"
+
+# ADMIN_PASSWORD_HASH and SESSION_SECRET are set with `wrangler secret put`.
+# They are deliberately absent here: this file is versioned, and a secret in a
+# versioned file is not a secret. With either missing, the admin surface answers
+# 503 rather than opening.

@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>rave — keys</title>
+<style>
+  /* One stylesheet, no framework. The panel is a table and four buttons; a build
+     step and a dependency tree would cost more than they save, and this file is
+     served by the Worker itself so there is no second thing to deploy. */
+  :root {
+    --bg: #0b1220;
+    --panel: #131f32;
+    --line: #1f2d44;
+    --text: #e8eefc;
+    --muted: #8b9cb8;
+    --accent: #6f9dff;
+    --good: #4ade80;
+    --warn: #fbbf24;
+    --bad: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px;
+    background: var(--bg); color: var(--text);
+    font: 14px/1.5 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; font-weight: 600; }
+  .sub { color: var(--muted); margin-bottom: 24px; font-size: 13px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
+  input, select {
+    width: 100%; padding: 9px 11px; margin-bottom: 12px;
+    background: #0d1626; border: 1px solid var(--line); border-radius: 8px;
+    color: var(--text); font: inherit;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  button {
+    padding: 9px 16px; border: 1px solid var(--line); border-radius: 8px;
+    background: #1b2942; color: var(--text); font: inherit; cursor: pointer;
+  }
+  button:hover { background: #223354; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #071022; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.1); }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .45; cursor: default; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  tr:last-child td { border-bottom: none; }
+  code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .pill.on { background: rgba(74,222,128,.15); color: var(--good); }
+  .pill.off { background: rgba(248,113,113,.15); color: var(--bad); }
+  .pill.idle { background: rgba(139,156,184,.15); color: var(--muted); }
+  .row { display: flex; gap: 12px; align-items: flex-end; }
+  .row > * { flex: 1; }
+  .row > button { flex: 0 0 auto; margin-bottom: 12px; }
+  .msg { padding: 11px 13px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; display: none; }
+  .msg.show { display: block; }
+  .msg.ok { background: rgba(74,222,128,.12); color: var(--good); }
+  .msg.err { background: rgba(248,113,113,.12); color: var(--bad); }
+  .keybox {
+    background: #071022; border: 1px solid var(--accent); border-radius: 8px;
+    padding: 14px; margin: 12px 0; font-family: ui-monospace, monospace;
+    font-size: 17px; letter-spacing: .08em; text-align: center; user-select: all;
+  }
+  .warn { color: var(--warn); font-size: 12px; margin-top: 8px; }
+  .muted { color: var(--muted); }
+  .actions { display: flex; gap: 6px; }
+  .actions button { padding: 5px 10px; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div id="login" style="display:none; max-width: 380px; margin: 60px auto;">
+  <h1>rave</h1>
+  <div class="sub">Administração de keys</div>
+  <div class="card">
+    <div id="loginMsg" class="msg err"></div>
+    <label for="pw">Senha</label>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="••••••••">
+    <button class="primary" id="loginBtn" style="width:100%">Entrar</button>
+  </div>
+</div>
+
+<div id="app" style="display:none; max-width: 1080px; margin: 0 auto;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+    <div>
+      <h1>rave</h1>
+      <div class="sub">Administração de keys</div>
+    </div>
+    <button id="logoutBtn">Sair</button>
+  </div>
+
+  <div id="msg" class="msg"></div>
+
+  <div class="card">
+    <label>Nova key</label>
+    <div class="row">
+      <div style="flex:0 0 110px">
+        <input id="days" type="number" value="30" min="1" max="3650" placeholder="dias">
+      </div>
+      <div style="flex:0 0 150px">
+        <input id="tier" type="text" value="standard" placeholder="tier">
+      </div>
+      <div>
+        <input id="note" type="text" maxlength="120" placeholder="para quem (opcional)">
+      </div>
+      <button class="primary" id="createBtn">Criar key</button>
+    </div>
+    <div id="created" style="display:none">
+      <div class="keybox" id="createdKey"></div>
+      <div class="warn">Copie agora. A key não é guardada em lugar nenhum — só o hash dela vai para o banco, então ela não pode ser recuperada depois.</div>
+      <button id="copyBtn" style="margin-top:10px">Copiar</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <label style="margin:0">Keys</label>
+      <button id="refreshBtn">Atualizar</button>
+    </div>
+    <div id="keys"><span class="muted">Carregando…</span></div>
+  </div>
+
+  <div class="card">
+    <label>Tentativas recusadas (30 dias)</label>
+    <div id="denials"><span class="muted">Carregando…</span></div>
+  </div>
+</div>
+
+<script>
+// No framework. The panel is a table, four buttons and a fetch wrapper; a build
+// step would add a toolchain to keep working for no gain here.
+const $ = (id) => document.getElementById(id);
+
+function show(target, text, kind) {
+  const el = typeof target === 'string' ? $(target) : target;
+  el.textContent = text;
+  el.className = 'msg show ' + kind;
+  if (kind === 'ok') setTimeout(() => el.classList.remove('show'), 6000);
+}
+
+async function api(path, options = {}) {
+  const response = await fetch('/admin/api/' + path, {
+    method: options.method ?? 'GET',
+    headers: options.body ? { 'content-type': 'application/json' } : {},
+    body: options.body ? JSON.stringify(options.body) : undefined
+  });
+
+  // A 401 anywhere means the session died, so the panel returns to the login
+  // rather than showing an error the user cannot act on.
+  if (response.status === 401 && path !== 'login') {
+    showLogin();
+    throw new Error('sessão expirada');
+  }
+
+  const payload = await response.json().catch(() => ({}));
+
+  if (!response.ok) throw new Error(payload.error ?? 'falha na requisição');
+
+  return payload;
+}
+
+function showLogin() {
+  $('app').style.display = 'none';
+  $('login').style.display = 'block';
+  $('pw').focus();
+}
+
+function showApp() {
+  $('login').style.display = 'none';
+  $('app').style.display = 'block';
+  load();
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function relative(iso) {
+  if (!iso) return '—';
+  const diff = Date.parse(iso) - Date.now();
+  const days = Math.round(diff / 86400000);
+  if (!Number.isFinite(days)) return '—';
+  if (days === 0) return 'hoje';
+  if (days > 0) return 'em ' + days + 'd';
+  return 'há ' + Math.abs(days) + 'd';
+}
+
+async function load() {
+  try {
+    const data = await api('keys');
+    renderKeys(data.keys ?? []);
+    renderDenials(data.denials ?? []);
+  } catch (error) {
+    if (error.message !== 'sessão expirada') show('msg', error.message, 'err');
+  }
+}
+
+function renderKeys(rows) {
+  if (rows.length === 0) {
+    $('keys').innerHTML = '<span class="muted">Nenhuma key ainda.</span>';
+    return;
+  }
+
+  const body = rows.map((row) => {
+    const activated = !!row.hwid;
+    const expired = activated && row.expires_at && Date.parse(row.expires_at) < Date.now();
+    const state = row.revoked ? '<span class="pill off">revogada</span>'
+      : !activated ? '<span class="pill idle">não ativada</span>'
+      : expired ? '<span class="pill off">expirada</span>'
+      : '<span class="pill on">ativa</span>';
+
+    return `<tr>
+      <td><code>${escapeHtml(row.key_id)}</code><br><span class="muted">${escapeHtml(row.note || '—')}</span></td>
+      <td>${state}<br><span class="muted">${row.duration_days}d</span></td>
+      <td>${activated
+        ? `<code>${escapeHtml(row.hwid.slice(0, 10))}…</code><br><span class="muted">${escapeHtml(relative(row.expires_at))} · ${row.launch_count}×</span>`
+        : '<span class="muted">—</span>'}</td>
+      <td><span class="muted">${escapeHtml((row.created_at || '').slice(0, 10))}</span></td>
+      <td>
+        <div class="actions">
+          <button data-act="revoke" data-id="${escapeHtml(row.key_id)}" data-on="${row.revoked ? '0' : '1'}">${row.revoked ? 'Reativar' : 'Revogar'}</button>
+          ${activated ? `<button data-act="free" data-id="${escapeHtml(row.key_id)}" title="Desvincular a máquina, mantendo a key">Liberar máquina</button>` : ''}
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  $('keys').innerHTML = `<table>
+    <thead><tr><th>Key</th><th>Estado</th><th>Máquina</th><th>Criada</th><th></th></tr></thead>
+    <tbody>${body}</tbody></table>`;
+}
+
+function renderDenials(rows) {
+  if (rows.length === 0) {
+    $('denials').innerHTML = '<span class="muted">Nenhuma tentativa recusada.</span>';
+    return;
+  }
+
+  const labels = {
+    unknown_key: 'key desconhecida',
+    revoked: 'key revogada',
+    expired: 'expirada',
+    bound_to_another_machine: 'outra máquina'
+  };
+
+  $('denials').innerHTML = '<table><thead><tr><th>Motivo</th><th>Vezes</th></tr></thead><tbody>' +
+    rows.map((r) => `<tr><td>${escapeHtml(labels[r.reason] ?? r.reason)}</td><td>${r.n}</td></tr>`).join('') +
+    '</tbody></table>';
+}
+
+$('loginBtn').onclick = async () => {
+  $('loginMsg').classList.remove('show');
+  $('loginBtn').disabled = true;
+  try {
+    await api('login', { method: 'POST', body: { password: $('pw').value } });
+    $('pw').value = '';
+    showApp();
+  } catch (error) {
+    // The server distinguishes a wrong password from a stored value that is not
+    // a hash at all. Both used to read as "senha incorreta", which sent an
+    // operator looking for a typo when the secret itself was the problem.
+    show('loginMsg', error.message, 'err');
+  } finally {
+    $('loginBtn').disabled = false;
+  }
+};
+
+$('pw').onkeydown = (event) => { if (event.key === 'Enter') $('loginBtn').click(); };
+
+$('logoutBtn').onclick = async () => {
+  try { await api('logout', { method: 'POST' }); } catch {}
+  showLogin();
+};
+
+$('refreshBtn').onclick = load;
+
+$('createBtn').onclick = async () => {
+  $('created').style.display = 'none';
+  $('createBtn').disabled = true;
+  try {
+    const result = await api('keys', {
+      method: 'POST',
+      body: { days: $('days').value, tier: $('tier').value, note: $('note').value }
+    });
+
+    $('createdKey').textContent = result.key;
+    $('created').style.display = 'block';
+    $('note').value = '';
+    show('msg', 'Key criada. Copie antes de sair desta página.', 'ok');
+    load();
+  } catch (error) {
+    show('msg', error.message, 'err');
+  } finally {
+    $('createBtn').disabled = false;
+  }
+};
+
+$('copyBtn').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('createdKey').textContent);
+    $('copyBtn').textContent = 'Copiado';
+    setTimeout(() => { $('copyBtn').textContent = 'Copiar'; }, 2000);
+  } catch {
+    // Clipboard access can be refused; the text is selectable either way.
+    show('msg', 'Não foi possível copiar automaticamente. Selecione o texto acima.', 'err');
+  }
+};
+
+// One listener for the whole table rather than one per row, so re-rendering the
+// list does not leave handlers attached to removed elements.
+$('keys').onclick = async (event) => {
+  const button = event.target.closest('button[data-act]');
+  if (!button) return;
+
+  const keyId = button.dataset.id;
+  const action = button.dataset.act;
+
+  if (action === 'revoke') {
+    const revoking = button.dataset.on === '1';
+    const question = revoking
+      ? `Revogar ${keyId}? Ela para de funcionar na próxima abertura.`
+      : `Reativar ${keyId}?`;
+
+    if (!confirm(question)) return;
+
+    try {
+      await api('revoke', { method: 'POST', body: { keyId, revoked: revoking } });
+      show('msg', revoking ? 'Key revogada.' : 'Key reativada.', 'ok');
+      load();
+    } catch (error) {
+      show('msg', error.message, 'err');
+    }
+    return;
+  }
+
+  if (action === 'free') {
+    if (!confirm(`Liberar a máquina de ${keyId}?\n\nA key continua válida, mas vai travar na próxima máquina que a usar. O prazo reinicia na nova ativação.`)) return;
+
+    try {
+      const result = await api('free', { method: 'POST', body: { keyId } });
+      show('msg', 'Máquina liberada: ' + (result.freedMachine ?? '—').slice(0, 10) + '…', 'ok');
+      load();
+    } catch (error) {
+      show('msg', error.message, 'err');
+    }
+  }
+};
+
+// On load, check whether an existing session is still good so a refresh does not
+// force a login when the cookie is valid.
+(async () => {
+  try {
+    const result = await api('session');
+    if (result.authenticated) showApp();
+    else showLogin();
+  } catch {
+    showLogin();
+  }
+})();
+</script>
+</body>
+</html>

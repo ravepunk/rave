@@ -1,0 +1,47 @@
+# Line endings and binary handling.
+#
+# Without this, a commit made on Windows stores CRLF and every diff against a
+# file written elsewhere shows the whole file as changed. The settings below make
+# the working tree platform-native while the repository stores LF.
+
+# Normalize to LF in the repository, and check out native.
+* text=auto eol=lf
+
+# Source.
+*.c      text eol=lf
+*.cpp    text eol=lf
+*.h      text eol=lf
+*.hpp    text eol=lf
+*.mjs    text eol=lf
+*.js     text eol=lf
+*.ps1    text eol=lf
+*.sql    text eol=lf
+*.toml   text eol=lf
+*.md     text eol=lf
+*.txt    text eol=lf
+*.vcxproj        text eol=crlf
+*.vcxproj.filters text eol=crlf
+*.manifest       text eol=crlf
+
+# Batch files require CRLF; cmd.exe misreads a line-oriented file without it.
+*.bat    text eol=crlf
+*.cmd    text eol=crlf
+
+# Binary: never converted, never diffed as text.
+*.exe    binary
+*.dll    binary
+*.lib    binary
+*.obj    binary
+*.pdb    binary
+*.bmp    binary
+*.png    binary
+*.ico    binary
+*.zip    binary
+*.ttf    binary
+*.otf    binary
+
+# The vendored font and ImGui assets are binary and must not be touched.
+roblox-ext/source/overlay/assets/*.h binary
+
+# Generated file: excluded from diff statistics.
+roblox-ext/source/framework/offsets.hpp linguist-generated=true

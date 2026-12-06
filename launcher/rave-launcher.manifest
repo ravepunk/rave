@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <!--
+    Elevation is required, not optional.
+
+    rave.exe calls OpenProcess with PROCESS_VM_OPERATION on the Roblox client.
+    A standard user token is denied that in practice, and the failure is not
+    reported anywhere the user can see: the overlay opens, finds no target, and
+    shows an empty screen. Requesting elevation here turns that silent failure
+    into a prompt.
+
+    requireAdministrator rather than highestAvailable: there is no useful mode
+    without the rights, so running degraded would only be confusing.
+  -->
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+        type="win32"
+        name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0"
+        processorArchitecture="*"
+        publicKeyToken="6595b64144ccf1df"
+        language="*" />
+    </dependentAssembly>
+  </dependency>
+
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <!-- Per-monitor DPI so the launcher's own error box is not blurry, and so
+           the scaling it reports matches the desktop. -->
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">permonitorv2</dpiAwareness>
+    </windowsSettings>
+  </application>
+</assembly>

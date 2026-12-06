@@ -1,0 +1,195 @@
+# Generates source/framework/offsets.hpp from a Roblox offset dump.
+#
+# Input format (the JSON produced by the offset site):
+#   {
+#     "game": "roblox",
+#     "version": "version-a6be0dc9d0dd480e",
+#     "updated_at": "19:53 01/12/2026",
+#     "offsets": { "Namespace.Member": "1234", ... }
+#   }
+#
+# The generated header preserves the exact set and names in the dump, so a
+# refreshed dump needs no hand editing. Offsets whose value is 0 are annotated:
+# a zero means the dumper could not resolve the field, not that the field sits at
+# offset 0. The script prints every zeroed offset that the C++ code actually
+# reads, so the corresponding `if constexpr` guards can be reviewed.
+#
+# Usage:
+#   pwsh -File tools/gen_offsets.ps1 -Dump path\to\roblox-offsets.json
+#   pwsh -File tools/gen_offsets.ps1 -Dump dump.json -Output custom\offsets.hpp
+#   pwsh -File tools/gen_offsets.ps1 -Dump dump.json -CheckOnly
+
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [string] $Dump,
+
+    [string] $Output,
+
+    # Validate without writing the header.
+    [switch] $CheckOnly
+)
+
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+
+if (-not $Output) {
+    $Output = Join-Path $repoRoot 'roblox-ext\source\framework\offsets.hpp'
+}
+
+if (-not (Test-Path $Dump)) {
+    throw "dump not found: $Dump"
+}
+
+$json = Get-Content $Dump -Raw | ConvertFrom-Json
+$version = $json.version
+$updatedAt = $json.updated_at
+$offsets = $json.offsets
+
+if (-not $version) { throw "dump has no 'version' field" }
+if (-not $offsets) { throw "dump has no 'offsets' object" }
+
+$total = ($offsets.PSObject.Properties | Measure-Object).Count
+Write-Host "dump    : $Dump"
+Write-Host "version : $version"
+Write-Host "offsetss: $total"
+
+# Group "Namespace.Member" into per-namespace ordered maps.
+$namespaces = [ordered]@{}
+$zeroed = [System.Collections.Generic.List[string]]::new()
+
+foreach ($prop in $offsets.PSObject.Properties) {
+    $parts = $prop.Name -split '\.', 2
+    if ($parts.Count -ne 2) {
+        Write-Warning "skipping malformed key: $($prop.Name)"
+        continue
+    }
+
+    $ns = $parts[0]
+    $member = $parts[1]
+    $value = [int]$prop.Value
+
+    if (-not $namespaces.Contains($ns)) { $namespaces[$ns] = [ordered]@{} }
+    $namespaces[$ns][$member] = $value
+
+    if ($value -eq 0) { $zeroed.Add($prop.Name) }
+}
+
+# Namespaces on the hot path first so the important offsets are at the top of
+# the file; everything else stays alphabetical.
+$priority = @(
+    'FakeDataModel', 'VisualEngine', 'Instance', 'DataModel', 'Workspace',
+    'Camera', 'Player', 'BasePart', 'Primitive', 'PrimitiveFlags', 'Humanoid'
+)
+
+$ordered = @($priority | Where-Object { $namespaces.Contains($_) }) +
+           @($namespaces.Keys | Where-Object { $_ -notin $priority } | Sort-Object)
+
+# --- cross-check: every offset the C++ reads must exist in the dump ----------
+
+$sourceDir = Join-Path $repoRoot 'roblox-ext\source'
+$missing = [System.Collections.Generic.List[string]]::new()
+$usedZeroed = [System.Collections.Generic.List[string]]::new()
+
+if (Test-Path $sourceDir) {
+    $codeFiles = Get-ChildItem $sourceDir -Recurse -Include *.cpp, *.hpp |
+                 Where-Object { $_.FullName -notmatch 'dependencies' -and $_.Name -ne 'offsets.hpp' }
+
+    $used = $codeFiles |
+            Select-String -Pattern 'Offsets::([A-Za-z0-9_]+)::([A-Za-z0-9_]+)' -AllMatches |
+            ForEach-Object { $_.Matches } |
+            ForEach-Object { "$($_.Groups[1].Value).$($_.Groups[2].Value)" } |
+            Sort-Object -Unique
+
+    foreach ($name in $used) {
+        $entry = $offsets.PSObject.Properties[$name]
+        if ($null -eq $entry) {
+            $missing.Add($name)
+        } elseif ([int]$entry.Value -eq 0) {
+            $usedZeroed.Add($name)
+        }
+    }
+
+    Write-Host "in use  : $($used.Count) offsets referenced by the C++ sources"
+}
+
+if ($missing.Count -gt 0) {
+    Write-Warning "offsets referenced by the code but absent from the dump:"
+    $missing | ForEach-Object { Write-Warning "  $_" }
+}
+
+if ($usedZeroed.Count -gt 0) {
+    Write-Warning "offsets referenced by the code that are ZERO in this dump;"
+    Write-Warning "the matching 'if constexpr' guards in the sources must be reviewed:"
+    $usedZeroed | ForEach-Object { Write-Warning "  $_" }
+}
+
+if ($CheckOnly) {
+    Write-Host "check-only: header not written"
+    exit 0
+}
+
+# --- emit -------------------------------------------------------------------
+
+$sb = [System.Text.StringBuilder]::new()
+[void]$sb.AppendLine('#pragma once')
+[void]$sb.AppendLine('/* =============================================================')
+[void]$sb.AppendLine('/*                       offsets')
+[void]$sb.AppendLine("/*  Roblox Version  : $version")
+[void]$sb.AppendLine("/*  Dumped At       : $updatedAt")
+[void]$sb.AppendLine("/*  Total Offsets   : $total")
+[void]$sb.AppendLine('/* -------------------------------------------------------------')
+[void]$sb.AppendLine('/*  Generated by tools/gen_offsets.ps1. Do not hand edit: the next')
+[void]$sb.AppendLine('/*  generation overwrites the file.')
+[void]$sb.AppendLine('/*')
+[void]$sb.AppendLine('/*  Offsets whose dumped value is 0 are marked UNRESOLVED. A zero in')
+[void]$sb.AppendLine('/*  the dump means the dumper could not resolve the field, not that')
+[void]$sb.AppendLine('/*  the field sits at offset 0. Reading through one of those returns')
+[void]$sb.AppendLine('/*  whatever occupies the struct start, so the active ones are guarded')
+[void]$sb.AppendLine('/*  with if constexpr at each call site.')
+[void]$sb.AppendLine('/* =============================================================')
+[void]$sb.AppendLine('*/')
+[void]$sb.AppendLine('')
+[void]$sb.AppendLine('#include <cstdint>')
+[void]$sb.AppendLine('#include <string>')
+[void]$sb.AppendLine('namespace Offsets')
+[void]$sb.AppendLine('{')
+[void]$sb.AppendLine("    inline std::string ClientVersion = `"$version`";")
+[void]$sb.AppendLine('')
+[void]$sb.AppendLine('    // Set at startup by offsets_verify(). Empty means "not checked yet".')
+[void]$sb.AppendLine('    // The overlay refuses to scan memory while this is false, so a stale table')
+[void]$sb.AppendLine('    // surfaces as a message instead of an empty ESP.')
+[void]$sb.AppendLine('    inline bool verified = false;')
+[void]$sb.AppendLine('    inline std::string running_version;')
+[void]$sb.AppendLine('')
+
+foreach ($ns in $ordered) {
+    [void]$sb.AppendLine("    namespace $ns")
+    [void]$sb.AppendLine('    {')
+
+    foreach ($member in $namespaces[$ns].Keys) {
+        $value = $namespaces[$ns][$member]
+        $hex = '0x{0:x}' -f $value
+
+        if ($value -eq 0) {
+            [void]$sb.AppendLine('        // UNRESOLVED in this dump: value was 0. Do not read through this offset.')
+        }
+
+        [void]$sb.AppendLine("        inline constexpr uintptr_t $member = $hex;")
+    }
+
+    [void]$sb.AppendLine("    }  // namespace $ns")
+    [void]$sb.AppendLine('')
+}
+
+[void]$sb.AppendLine('}  // namespace Offsets')
+
+$outDir = Split-Path -Parent $Output
+if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Path $outDir -Force | Out-Null }
+
+[System.IO.File]::WriteAllText($Output, $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
+
+Write-Host "written : $Output"
+Write-Host "lines   : $((Get-Content $Output).Count)"
+Write-Host "zeroed  : $($zeroed.Count) of $total offsets carry a zero value"
