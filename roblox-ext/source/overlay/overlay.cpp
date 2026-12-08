@@ -685,7 +685,7 @@ bool overlay_t::begin_frame( )
             (void)resize_swap_chain( desktop_width, desktop_height );
     }
 
-    menu_backdrop.sync( hwnd, menu_open && !overlay_hidden, streamproof );
+    menu_backdrop.sync( hwnd, background_blur && menu_open && !overlay_hidden, streamproof );
 
     ImGui_ImplDX11_NewFrame( );
     ImGui_ImplWin32_NewFrame( );

@@ -37,7 +37,10 @@ class menu_backdrop_t
         DwmExtendFrameIntoClientArea( window_, &glass );
         // ACCENT_ENABLE_BLURBEHIND, WCA_ACCENT_POLICY. The extension is loaded
         // dynamically; a missing compositor feature leaves the backdrop hidden.
-        accent_policy_t policy{ 3, 2, 0x66181412, 0 };
+        // Cool navy tint over DWM's blur gives the menu a frosted-glass base
+        // while leaving enough of the game visible through the material.
+        // GradientColor is AABBGGRR, not AARRGGBB.
+        accent_policy_t policy{ 3, 2, 0x663A2013, 0 };
         attribute_data_t attribute{ 19, &policy, sizeof( policy ) };
         if ( !apply( window_, &attribute ) ) { reset( ); return false; }
         return true;

@@ -18,6 +18,9 @@ struct overlay_t
 
     bool vsync = true;
     bool menu_open = false;
+    // Native blur may become opaque on some Windows/compositor configurations.
+    // Keep the separate desktop-sized backdrop opt-in; DX11 stays transparent.
+    bool background_blur = false;
     bool insert_was_down = false;
 
     // Hide the overlay and stop the aimbot while the game is not focused.

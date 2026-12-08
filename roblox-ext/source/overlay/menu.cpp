@@ -32,7 +32,7 @@ namespace
 {
     constexpr const char* build_date = __DATE__;
 
-    constexpr float menu_width = 800.0f;
+    constexpr float menu_width = 920.0f;
     int g_current_tab = 0;
 
     // --- aimbot tab -------------------------------------------------------
@@ -271,6 +271,9 @@ namespace
         if ( ui::begin_child( "Options", ImVec2( group_width, 0.0f ) ) )
         {
             ui::checkbox( "VSync", &vsync );
+            ui::checkbox( "Background blur", &g_overlay.background_blur );
+            if ( g_overlay.background_blur )
+                ImGui::TextWrapped( "Disable if the background becomes opaque on this PC." );
             ui::checkbox( "Streamproof (OBS / Discord)", &g_overlay.streamproof );
             if ( g_overlay.streamproof )
             {
@@ -471,9 +474,9 @@ namespace
         add( "" );
 
         add( "--- version ---" );
-        add( "offsets expect    : %s", Offsets::ClientVersion.c_str( ) );
+        add( "offset release tag : %s", Offsets::ClientVersion.c_str( ) );
         add( "client running    : %s", state.version.running.empty( ) ? "(unread)" : state.version.running.c_str( ) );
-        add( "verdict           : %s", state.version.found ? ( state.version.ok ? "match" : "MISMATCH" ) : "unread" );
+        add( "version check     : disabled" );
         add( "" );
 
         add( "--- syscalls ---" );
@@ -509,6 +512,17 @@ namespace
         add( "entities          : %zu", snapshot.size( ) );
         add( "viewport          : %.0f x %.0f", visuals.frame.dimensions.x, visuals.frame.dimensions.y );
         add( "camera            : %s", visuals.frame.has_camera ? "resolved" : "not resolved" );
+
+        // Sound tracking is implemented in framework/entities/sound_tracking.cpp and
+        // disabled in entities.cpp. Its diagnostics are not shown because a section
+        // that always reads zero invites the reader to trust a mechanism that is not
+        // running.
+        //
+        // The counts that matter, and that a re-enable must report: how many ids the
+        // catalogue found, how many of those look like real assets, how many voices
+        // are playing, and how many sounds were matched to a player. Without them a
+        // matcher receiving nothing looks exactly like one that is working and
+        // disagreeing with the scene.
 
         // Bone keys per entity. This is what the aimbot matches against by name,
         // so a missing or mangled key explains a bone mode that never selects
@@ -597,6 +611,7 @@ namespace
 
         add( "--- overlay ---" );
         add( "vsync             : %s", g_overlay.vsync ? "yes" : "no" );
+        add( "background blur   : %s", g_overlay.background_blur ? "yes" : "no" );
         add( "hide when unfocused: %s", g_overlay.hide_when_unfocused ? "yes" : "no" );
         add( "overlay hidden    : %s", g_overlay.overlay_hidden ? "yes" : "no" );
         add( "game focused      : %s", aimbot_t::game_is_foreground( ) ? "yes" : "no" );
@@ -690,81 +705,93 @@ namespace menu
 
     void render( )
     {
-        const auto& io = ImGui::GetIO();
-        const float width = std::min( menu_width, std::max( 480.0f, io.DisplaySize.x - 32.0f ) );
-        const float height = std::min( 740.0f, std::max( 340.0f, io.DisplaySize.y - 48.0f ) );
+        const ImVec2 display = ImGui::GetIO( ).DisplaySize;
+        const float width = std::min( menu_width, std::max( 640.0f, display.x - 40.0f ) );
+        const float height = std::min( 680.0f, std::max( 480.0f, display.y - 40.0f ) );
         ImGui::SetNextWindowSize( ImVec2( width, height ), ImGuiCond_Always );
-        ImGui::SetNextWindowPos( io.DisplaySize * .5f, ImGuiCond_Once, ImVec2( .5f, .5f ) );
+        ImGui::SetNextWindowPos( display * .5f, ImGuiCond_Always, ImVec2( .5f, .5f ) );
         ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 0, 0 ) );
         ImGui::PushStyleVar( ImGuiStyleVar_WindowBorderSize, 0 );
         const bool open = ImGui::Begin( "##menu", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse );
         ImGui::PopStyleVar( 2 );
         if ( !open ) { ImGui::End(); return; }
 
-        const ImVec2 pos = ImGui::GetWindowPos();
-        auto* draw = ImGui::GetWindowDrawList();
-        const float nav_width = width - 156;
-        const ImVec2 nav = pos + ImVec2( 78, 8 );
-        ui::surface( draw, nav, ImVec2( nav_width, 52 ), 26 );
-        ui::surface( draw, pos + ImVec2( 10, 8 ), ImVec2( 52, 52 ), 26 );
-        ui::surface( draw, pos + ImVec2( width-62, 8 ), ImVec2( 52, 52 ), 26 );
-        ImGui::SetCursorPos( ImVec2( 10, 8 ) );
-        if ( ImGui::InvisibleButton( "Home", ImVec2( 52,52 ) ) ) g_current_tab=0;
-        const ImVec2 home=pos+ImVec2(36,34);
-        const ImU32 ink=ImGui::GetColorU32(ImGuiCol_Text);
-        draw->AddLine(home+ImVec2(-8,0),home+ImVec2(0,-7),ink,1.5f);
-        draw->AddLine(home+ImVec2(0,-7),home+ImVec2(8,0),ink,1.5f);
-        draw->AddRect(home+ImVec2(-6,-1),home+ImVec2(6,8),ink,2,0,1.5f);
-        ImGui::SetCursorPos( ImVec2( width-62,8 ) );
-        if ( ImGui::InvisibleButton( "Settings shortcut", ImVec2(52,52) ) ) g_current_tab=2;
-        const ImVec2 gear=pos+ImVec2(width-36,34);
-        draw->AddCircle(gear,7,ink,12,1.5f); draw->AddCircle(gear,2.5f,ink,12,1.5f);
-        for(int i=0;i<8;++i) { const float angle=i*IM_PI/4; const ImVec2 d(std::cos(angle),std::sin(angle)); draw->AddLine(gear+d*7,gear+d*10,ink,1.5f); }
+        const ImVec2 pos = ImGui::GetWindowPos( );
+        auto* draw = ImGui::GetWindowDrawList( );
+        draw->AddRectFilled( pos, pos + ImVec2( width, height ), IM_COL32( 9, 10, 13, 249 ), 14.0f );
+        draw->AddRect( pos, pos + ImVec2( width, height ), IM_COL32( 255, 255, 255, 22 ), 14.0f, 0, 1.0f );
 
-        static const char* tabs[]={ "Aimbot", "Visuals", "Settings", "Diagnostics" };
-        ImGui::SetCursorPos( ImVec2( 84,14 ) );
-        for(int i=0;i<4;++i) {
-            if(i)ImGui::SameLine(0,2);
-            ui::tab(tabs[i],&g_current_tab,i,0,ImVec2((nav_width-18)/4,40));
-        }
+        const float sidebar_width = 164.0f;
+        draw->AddLine( pos + ImVec2( 18, 57 ), pos + ImVec2( width - 18, 57 ), IM_COL32( 255, 255, 255, 18 ) );
+        draw->AddLine( pos + ImVec2( sidebar_width, 58 ), pos + ImVec2( sidebar_width, height - 18 ), IM_COL32( 255, 255, 255, 17 ) );
 
-        static const char* titles[]={ "Targeting & control", "Player appearance", "Interface & preferences", "Runtime diagnostics" };
-        const ImVec2 subtitle=ImGui::CalcTextSize(titles[g_current_tab]);
-        draw->AddText(pos+ImVec2((width-subtitle.x)*.5f,86),ImGui::GetColorU32(ImGuiCol_TextDisabled),titles[g_current_tab]);
-        ImGui::SetCursorPos(ImVec2(0,118));
-        if(ImGui::BeginChild("##content",ImVec2(width,height-184),ImGuiChildFlags_None,ImGuiWindowFlags_NoBackground)) {
-            const float group_width=(ImGui::GetContentRegionAvail().x-28)*.5f;
-            ImGui::SetCursorPosX(5);
-            if(g_current_tab==3) render_diagnostics_tab(group_width);
-            else {
-                ImGui::BeginGroup();
-                if(g_current_tab==0) render_aiming_column(group_width);
-                else if(g_current_tab==1) render_esp_column(group_width);
-                else render_theme_column(group_width);
-                ImGui::EndGroup();
-                ImGui::SameLine(0,18);
-                ImGui::BeginGroup();
-                if(g_current_tab==0) render_aiming_status_column(group_width);
-                else if(g_current_tab==1) {render_chams_column(group_width);render_visual_settings_column(group_width);}
-                else render_options_column(group_width,g_overlay.vsync);
-                ImGui::EndGroup();
+        ImGui::SetCursorPos( ImVec2( 20, 17 ) );
+        ImGui::TextColored( ImVec4( 0.91f, 0.93f, 0.97f, 1.0f ), "rave" );
+        ImGui::SameLine( 0, 9 );
+        ImGui::SetCursorPosY( 19 );
+        ImGui::TextDisabled( "TEST BUILD" );
+
+        ImGui::SetCursorPos( ImVec2( 15, 75 ) );
+        ui::nav_section( "AIMBOT" );
+        ui::nav_item( "Aimbot", &g_current_tab, 0, ImVec2( sidebar_width - 28, 36 ) );
+        ui::nav_section( "COMMON" );
+        ui::nav_item( "Visuals", &g_current_tab, 1, ImVec2( sidebar_width - 28, 36 ) );
+        ui::nav_section( "SYSTEM" );
+        ui::nav_item( "Options", &g_current_tab, 2, ImVec2( sidebar_width - 28, 36 ) );
+        ui::nav_item( "Diagnostics", &g_current_tab, 3, ImVec2( sidebar_width - 28, 36 ) );
+
+        ImGui::SetCursorPos( ImVec2( 16, height - 66 ) );
+        draw->AddCircleFilled( pos + ImVec2( 29, height - 48 ), 12, IM_COL32( 34, 37, 44, 255 ) );
+        draw->AddCircleFilled( pos + ImVec2( 29, height - 48 ), 4, ui::hex_u32( ui::colour::accent ) );
+        ImGui::SetCursorPos( ImVec2( 49, height - 61 ) );
+        ImGui::TextUnformatted( "rave" );
+        ImGui::SetCursorPos( ImVec2( 49, height - 42 ) );
+        ImGui::TextDisabled( "local overlay" );
+
+        static const char* titles[] = { "Aimbot", "Visuals", "Options", "Diagnostics" };
+        static const char* subtitles[] = {
+            "Target selection and input settings",
+            "Player overlay and appearance settings",
+            "Interface and runtime preferences",
+            "Process, memory and attachment status"
+        };
+        const float content_x = sidebar_width + 22.0f;
+        const float content_width = width - content_x - 20.0f;
+        ImGui::SetCursorPos( ImVec2( content_x, 72 ) );
+        ImGui::TextColored( ImVec4( 0.92f, 0.93f, 0.96f, 1.0f ), "%s", titles[ g_current_tab ] );
+        ImGui::SetCursorPos( ImVec2( content_x, 95 ) );
+        ImGui::TextDisabled( "%s", subtitles[ g_current_tab ] );
+
+        ImGui::SetCursorPos( ImVec2( content_x, 122 ) );
+        const ImVec2 content_size( content_width, height - 170.0f );
+        if ( ImGui::BeginChild( "##content", content_size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground ) )
+        {
+            const float group_width = std::max( 160.0f, ( ImGui::GetContentRegionAvail( ).x - 18.0f ) * 0.5f );
+            if ( g_current_tab == 3 )
+                render_diagnostics_tab( group_width );
+            else
+            {
+                ImGui::BeginGroup( );
+                if ( g_current_tab == 0 ) render_aiming_column( group_width );
+                else if ( g_current_tab == 1 ) render_esp_column( group_width );
+                else render_theme_column( group_width );
+                ImGui::EndGroup( );
+                ImGui::SameLine( 0, 14 );
+                ImGui::BeginGroup( );
+                if ( g_current_tab == 0 ) render_aiming_status_column( group_width );
+                else if ( g_current_tab == 1 ) { render_chams_column( group_width ); render_visual_settings_column( group_width ); }
+                else render_options_column( group_width, g_overlay.vsync );
+                ImGui::EndGroup( );
             }
         }
-        ImGui::EndChild();
+        ImGui::EndChild( );
 
-        const float dock_width=420;
-        const ImVec2 dock=pos+ImVec2((width-dock_width)*.5f,height-48);
-        ui::surface(draw,dock,ImVec2(dock_width,40),20);
-        ImGui::SetCursorScreenPos(dock+ImVec2(14,9));
-        draw->AddCircleFilled(dock+ImVec2(18,20),3,aimbot.enabled?ink:ui::hex_u32(0x626773));
-        ImGui::SetCursorScreenPos(dock+ImVec2(29,12)); ImGui::TextUnformatted("Aimbot");
-        draw->AddCircleFilled(dock+ImVec2(106,20),3,visuals.any_enabled()?ink:ui::hex_u32(0x626773));
-        ImGui::SetCursorScreenPos(dock+ImVec2(117,12)); ImGui::TextUnformatted("ESP");
-        draw->AddLine(dock+ImVec2(163,10),dock+ImVec2(163,30),ui::hex_u32(ui::colour::border));
-        ImGui::SetCursorScreenPos(dock+ImVec2(176,5));
-        if(ui::button(preview.enabled?"Hide preview":"Preview",ImVec2(100,30)))preview.enabled=!preview.enabled;
-        ImGui::SetCursorScreenPos(dock+ImVec2(292,12)); ImGui::TextDisabled("Insert  /  menu");
+        draw->AddLine( pos + ImVec2( 18, height - 38 ), pos + ImVec2( width - 18, height - 38 ), IM_COL32( 255, 255, 255, 18 ) );
+        ImGui::SetCursorPos( ImVec2( 18, height - 28 ) );
+        ImGui::TextDisabled( "RAVE  /  PRIVATE TEST BUILD" );
+        ImGui::SetCursorPos( ImVec2( width - 163, height - 28 ) );
+        ImGui::TextDisabled( "INSERT  toggle menu" );
         ImGui::End();
-        ui::apply_accent(ui::accent_rgba,ui::accent_active_rgba);
+        ui::apply_accent( ui::accent_rgba, ui::accent_active_rgba );
     }
 } // namespace menu
